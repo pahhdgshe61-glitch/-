@@ -1,0 +1,78 @@
+# Asset / shipping-artefact rules.
+# These are matched by the file walker against filenames, not by reading
+# file contents.
+
+rules:
+  - id: assets.001.pdb-shipped
+    title: "Релиз содержит .pdb (символы отладки)"
+    description: |
+      .pdb-файл рядом с .exe сильно упрощает реверс и нахождение функций.
+    category: assets
+    severity: progression
+    side: client
+    languages: ["*"]
+    file_globs: ["*.pdb"]
+    patterns: ['']
+    confidence: 0.95
+    exploit:
+      summary: "Реверсер прицепляет .pdb к Ghidra/IDA — все символы видны."
+      steps:
+        - "Открыть бинарь в Ghidra"
+        - "PDB подгружается автоматически рядом с .exe"
+        - "Имена функций / переменных читаются как исходник"
+    fix:
+      summary: "Убрать .pdb из релизной поставки. Хранить отдельно для краш-репортов."
+
+  - id: assets.002.unity-development-build
+    title: "Бандл собран как Unity development build"
+    description: |
+      Файл `GameAssembly.dll.config` или строки `DEVELOPMENT_BUILD` в бинарях
+      намекают на дев-сборку в релизе.
+    category: assets
+    severity: economy
+    side: client
+    languages: ["*"]
+    file_globs: ["*development_build*", "*DEVELOPMENT_BUILD*"]
+    patterns: ['']
+    confidence: 0.7
+    fix:
+      summary: "Пересобрать в Release, отключить Development Build / Script Debugging."
+
+  - id: assets.003.sourcemaps-shipped
+    title: "В релизной сборке есть source maps"
+    category: assets
+    severity: progression
+    side: client
+    languages: ["*"]
+    file_globs: ["*.js.map", "*.ts.map", "*.css.map"]
+    patterns: ['']
+    confidence: 0.9
+    fix:
+      summary: "Не публиковать .map в продакшен."
+
+  - id: assets.004.dotenv-shipped
+    title: ".env-файл попал в релиз"
+    category: secrets
+    severity: rce
+    side: shared
+    languages: ["*"]
+    file_globs: [".env", ".env.*", "*.env"]
+    patterns: ['']
+    confidence: 0.95
+    fix:
+      summary: ".env строго в .gitignore. Использовать секрет-менеджер на сервере."
+
+  - id: assets.005.open-lua-balance
+    title: "Открытый .lua с балансом игры лежит в папке релиза"
+    description: |
+      Игроки могут править такие файлы и менять урон/HP/деньги на клиенте.
+      Если сервер не валидирует — это становится реальной уязвимостью.
+    category: assets
+    severity: economy
+    side: client
+    languages: ["*"]
+    file_globs: ["**/balance*.lua", "**/items*.lua", "**/economy*.lua", "**/balance*.json", "**/items*.json"]
+    patterns: ['']
+    confidence: 0.7
+    fix:
+      summary: "Сервер должен быть единственным источником баланса. Клиент только отображает."

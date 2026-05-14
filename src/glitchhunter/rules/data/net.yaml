@@ -1,0 +1,91 @@
+# Network rules — rate-limit, replay, idempotency, TLS, origin.
+
+rules:
+  - id: net.001.no-rate-limit
+    title: "Серверный action-эндпоинт без rate-limit"
+    description: |
+      Эндпоинт, который тратит ресурсы / меняет state, не имеет видимого
+      rate-limit декоратора или middleware.
+    category: net
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript]
+    patterns:
+      - '(?i)@app\.(post|put)\(\s*["''](?P<route>/[\w/\-]*action[\w/\-]*|/[\w/\-]*reward[\w/\-]*|/[\w/\-]*buy[\w/\-]*)["'']'
+    not_patterns:
+      - '(?i)@(limiter|rate_limit|ratelimit|throttle)'
+    confidence: 0.5
+    exploit:
+      summary: "Скрипт зовёт endpoint 1000 раз/сек, получает 1000 ревардов."
+      steps:
+        - "Снять auth-токен из легитимной сессии"
+        - "Цикл: POST /reward с одним и тем же body"
+        - "Без rate-limit сервер обрабатывает все"
+    fix:
+      summary: "Подключить slowapi / express-rate-limit / Redis token bucket."
+      server_changes:
+        - "Ограничение per-user, не per-IP (т.к. cgnat)"
+        - "Дополнительно — per-account daily cap для денежных endpoint"
+
+  - id: net.002.no-nonce-or-idempotency
+    title: "Транзакционный handler без nonce / idempotency-key"
+    description: |
+      Запрос на покупку/выдачу награды/трансфер не проверяет nonce,
+      значит может быть повторён 100 раз.
+    category: net
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, go, csharp]
+    patterns:
+      - '(?i)def\s+(buy|purchase|claim|reward|grant|transfer)_\w+\s*\([^)]*\)\s*:'
+    not_patterns:
+      - '(?i)(nonce|idempotency|request_id|tx_id)'
+    confidence: 0.45
+    fix:
+      summary: "Каждая транзакция требует уникальный nonce, сохраняемый и проверяемый."
+
+  - id: net.003.ws-no-origin-check
+    title: "WebSocket-сервер не проверяет Origin"
+    description: |
+      WebSocket-апгрейд без проверки заголовка Origin — CSRF-style атака."
+    category: net
+    severity: gameplay
+    side: server
+    languages: [python, javascript, typescript, go]
+    patterns:
+      - '(?i)websockets?\.serve\([^)]*\)\s*$'
+      - '(?i)new\s+WebSocketServer\(\s*\{\s*port\s*:'
+    not_patterns:
+      - '(?i)origin'
+    confidence: 0.4
+    fix:
+      summary: "Проверять request.headers.origin в whitelist при upgrade."
+
+  - id: net.004.http-not-https
+    title: "Хардкод http:// для важного API"
+    description: |
+      Клиент стучится к серверу по http:// — трафик читается / меняется."
+    category: net
+    severity: rce
+    side: client
+    languages: [csharp, javascript, typescript, lua, python, java, gdscript, c, cpp]
+    patterns:
+      - '(?i)["'']http://[^/"'']*(api|server|game|account|auth|login)[^"'']*["'']'
+    fix:
+      summary: "HTTPS + проверка сертификата."
+
+  - id: net.005.allow-insecure-tls
+    title: "Отключена проверка TLS-сертификата"
+    description: |
+      Клиент или сервер делает запрос с TLS-проверкой отключённой.
+    category: net
+    severity: rce
+    side: shared
+    languages: [python, javascript, typescript, csharp, go]
+    patterns:
+      - '(?i)verify\s*=\s*False'
+      - '(?i)rejectUnauthorized\s*:\s*false'
+      - '(?i)ServerCertificateValidationCallback\s*=.*=>\s*true'
+      - '(?i)InsecureSkipVerify\s*:\s*true'
+    fix:
+      summary: "Никогда не выключать TLS-валидацию в продакшене."

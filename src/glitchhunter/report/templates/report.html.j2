@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GlitchHunter report — {{ summary.target }}</title>
+<style>
+  :root {
+    --bg: #0c0f14;
+    --bg-2: #11151c;
+    --bg-3: #161b24;
+    --fg: #e6edf3;
+    --muted: #7d8590;
+    --border: #2a3340;
+    --accent: #58a6ff;
+    --cosmetic: #6e7681;
+    --progression: #d29922;
+    --economy: #f08c00;
+    --gameplay: #fb6a72;
+    --rce: #ff4d6d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; background: var(--bg); color: var(--fg); }
+  header { padding: 20px 24px; border-bottom: 1px solid var(--border); background: var(--bg-2); position: sticky; top: 0; z-index: 10; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  header .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  main { padding: 20px 24px; }
+  .grid { display: grid; grid-template-columns: 220px 1fr; gap: 24px; }
+  .sidebar { position: sticky; top: 80px; height: max-content; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; border: 1px solid var(--border); background: var(--bg-3); margin-right: 4px; }
+  .sev-cosmetic { color: var(--cosmetic); border-color: var(--cosmetic); }
+  .sev-progression { color: var(--progression); border-color: var(--progression); }
+  .sev-economy { color: var(--economy); border-color: var(--economy); }
+  .sev-gameplay { color: var(--gameplay); border-color: var(--gameplay); }
+  .sev-rce { color: var(--rce); border-color: var(--rce); }
+  .summary { background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+  .summary h2 { margin: 0 0 12px 0; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .summary .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; }
+  .summary .kv dt { color: var(--muted); }
+  .finding { background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .finding h3 { margin: 0 0 6px 0; font-size: 15px; }
+  .finding .meta { color: var(--muted); font-size: 12px; margin-bottom: 8px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .finding .desc { font-size: 14px; line-height: 1.5; margin-bottom: 12px; }
+  .finding section { margin-top: 12px; }
+  .finding section h4 { margin: 0 0 8px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+  pre { background: var(--bg-3); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  ul, ol { margin: 6px 0 6px 18px; padding: 0; }
+  li { margin: 2px 0; font-size: 13.5px; line-height: 1.5; }
+  code { background: var(--bg-3); padding: 1px 4px; border-radius: 3px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+  .filter { margin-bottom: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .filter button { background: var(--bg-3); border: 1px solid var(--border); color: var(--fg); padding: 6px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+  .filter button.active { background: var(--accent); color: #0a0e14; border-color: var(--accent); }
+  .hidden { display: none !important; }
+  .conf-low { opacity: 0.65; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GlitchHunter — security audit report</h1>
+  <div class="meta">target: <code>{{ summary.target }}</code> &nbsp;·&nbsp; generated: {{ summary.generated_at }}</div>
+</header>
+<main>
+  <div class="grid">
+    <aside class="sidebar">
+      <div class="summary">
+        <h2>Summary</h2>
+        <dl class="kv">
+          <dt>Files</dt><dd>{{ summary.files_scanned }}</dd>
+          <dt>Bytes</dt><dd>{{ '{:,}'.format(summary.bytes_scanned) }}</dd>
+          <dt>Languages</dt><dd>{{ summary.languages|join(", ") or "—" }}</dd>
+          <dt>Findings</dt><dd>{{ findings|length }}</dd>
+        </dl>
+      </div>
+      <div class="summary">
+        <h2>By severity</h2>
+        {% for k, v in summary.by_severity.items() %}
+        <div><span class="pill sev-{{ k }}">{{ k }}</span> {{ v }}</div>
+        {% endfor %}
+      </div>
+      <div class="summary">
+        <h2>By category</h2>
+        {% for k, v in summary.by_category.items() %}
+        <div><span class="pill">{{ k }}</span> {{ v }}</div>
+        {% endfor %}
+      </div>
+      <div class="summary">
+        <h2>By side</h2>
+        {% for k, v in summary.by_side.items() %}
+        <div><span class="pill">{{ k }}</span> {{ v }}</div>
+        {% endfor %}
+      </div>
+    </aside>
+    <section>
+      <div class="filter">
+        <strong style="align-self:center;color:var(--muted);font-size:12px;">FILTER:</strong>
+        <button class="active" data-sev="all">all</button>
+        <button data-sev="rce">rce</button>
+        <button data-sev="gameplay">gameplay</button>
+        <button data-sev="economy">economy</button>
+        <button data-sev="progression">progression</button>
+        <button data-sev="cosmetic">cosmetic</button>
+      </div>
+      {% for f in findings %}
+      <article class="finding{% if f.confidence < 0.5 %} conf-low{% endif %}" data-sev="{{ f.severity.value }}">
+        <h3>
+          <span class="pill sev-{{ f.severity.value }}">{{ f.severity.value }}</span>
+          <span class="pill">{{ f.category.value }}</span>
+          <span class="pill">{{ f.side.value }}</span>
+          {{ f.title }}
+        </h3>
+        <div class="meta">
+          <code>{{ f.rule_id }}</code> &nbsp;·&nbsp;
+          <code>{{ f.location.path }}:{{ f.location.line_start }}</code> &nbsp;·&nbsp;
+          confidence {{ '%.2f'|format(f.confidence) }}
+        </div>
+        {% if f.location.snippet %}<pre>{{ f.location.snippet }}</pre>{% endif %}
+        <div class="desc">{{ f.description }}</div>
+        <section>
+          <h4>How it gets exploited</h4>
+          <p>{{ f.exploit.summary }}</p>
+          {% if f.exploit.steps %}<ol>{% for s in f.exploit.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}
+          {% if f.exploit.tools %}<p><em>Tools:</em> {{ f.exploit.tools|join(", ") }}</p>{% endif %}
+          {% if f.exploit.example_payload %}<pre>{{ f.exploit.example_payload }}</pre>{% endif %}
+        </section>
+        <section>
+          <h4>How to fix</h4>
+          <p>{{ f.fix.summary }}</p>
+          {% if f.fix.server_changes %}
+          <p><strong>Server:</strong></p>
+          <ul>{% for c in f.fix.server_changes %}<li>{{ c }}</li>{% endfor %}</ul>
+          {% endif %}
+          {% if f.fix.client_changes %}
+          <p><strong>Client:</strong></p>
+          <ul>{% for c in f.fix.client_changes %}<li>{{ c }}</li>{% endfor %}</ul>
+          {% endif %}
+          {% if f.fix.patch_before %}<p><strong>Before:</strong></p><pre>{{ f.fix.patch_before }}</pre>{% endif %}
+          {% if f.fix.patch_after %}<p><strong>After:</strong></p><pre>{{ f.fix.patch_after }}</pre>{% endif %}
+          {% if f.fix.test_sketch %}<p><strong>Test sketch:</strong></p><pre>{{ f.fix.test_sketch }}</pre>{% endif %}
+        </section>
+        {% if f.ai_notes %}
+        <section>
+          <h4>AI notes</h4>
+          <p>{{ f.ai_notes }}</p>
+        </section>
+        {% endif %}
+      </article>
+      {% endfor %}
+      {% if errors %}
+      <section class="summary">
+        <h2>Scan errors</h2>
+        <ul>{% for e in errors %}<li><code>{{ e }}</code></li>{% endfor %}</ul>
+      </section>
+      {% endif %}
+    </section>
+  </div>
+</main>
+<script>
+document.querySelectorAll('.filter button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.filter button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  const sev = b.dataset.sev;
+  document.querySelectorAll('.finding').forEach(f => {
+    f.classList.toggle('hidden', sev !== 'all' && f.dataset.sev !== sev);
+  });
+}));
+</script>
+</body>
+</html>

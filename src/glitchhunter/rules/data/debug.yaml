@@ -1,0 +1,67 @@
+# Debug-leftovers — dev consoles, cheat commands, debug builds.
+
+rules:
+  - id: debug.001.unity-development-build
+    title: "Unity development-build остался в релизной сборке"
+    description: |
+      `Debug.isDebugBuild`, `UNITY_EDITOR`, `DEVELOPMENT_BUILD` управляют
+      ветками с открытыми консолями, profilerом, расширенным логом.
+    category: debug
+    severity: rce
+    side: client
+    languages: [csharp]
+    patterns:
+      - '(?i)#if\s+DEVELOPMENT_BUILD'
+      - '(?i)Debug\.isDebugBuild'
+    confidence: 0.5
+    fix:
+      summary: "В релиз-сборке снимать DEVELOPMENT_BUILD и SCRIPT_DEBUG."
+
+  - id: debug.002.exposed-cheat-command
+    title: "Похоже, что в билде остались чит-команды"
+    category: debug
+    severity: economy
+    side: client
+    languages: [python, javascript, typescript, csharp, go, lua, gdscript]
+    patterns:
+      - '(?i)(give_?money|give_?coins|spawn_?item|set_?level|godmode|no_?clip|fly_?mode|teleport_?to)\s*[(=]'
+    confidence: 0.4
+    fix:
+      summary: "Удалить из релиз-билда или ставить под server-side admin check."
+
+  - id: debug.003.debug-log-secret
+    title: "Лог печатает секрет / токен / пароль"
+    category: debug
+    severity: rce
+    side: shared
+    languages: [python, javascript, typescript, csharp, go, java, c, cpp, lua]
+    patterns:
+      - '(?i)(print|console\.log|Debug\.Log|log\.(info|debug|warn))\([^)]*(token|password|secret|api_?key|jwt)[^)]*\)'
+    fix:
+      summary: "Маскировать или не логировать."
+
+  - id: debug.004.dev-console-binding
+    title: "Открыт dev-console в релизе"
+    description: |
+      Бинд клавиши на cheats-меню или dev-console.
+    category: debug
+    severity: economy
+    side: client
+    languages: [csharp, javascript, typescript, gdscript, lua]
+    patterns:
+      - '(?i)(open_?cheats|open_?dev_?console|show_?debug_?menu)\s*\('
+    fix:
+      summary: "Убрать из релиза или ставить под server-side check + telemetry."
+
+  - id: debug.005.eval-from-client
+    title: "eval() / Function() от клиентского сообщения"
+    category: injection
+    severity: rce
+    side: server
+    languages: [javascript, typescript, python]
+    patterns:
+      - '(?i)\beval\s*\(\s*(packet|req|body|payload|data|msg)\.'
+      - '(?i)\bnew\s+Function\s*\(\s*(packet|req|body|payload|data|msg)\.'
+      - '(?i)\bexec\s*\(\s*(packet|req|body|payload|data|msg)\.'
+    fix:
+      summary: "Никогда не интерпретировать клиентскую строку как код."

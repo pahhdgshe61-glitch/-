@@ -1,0 +1,64 @@
+# Injection — SQL, NoSQL, command, path, SSRF.
+
+rules:
+  - id: injection.001.sql-concat
+    title: "SQL-запрос собирается через конкатенацию строк"
+    category: injection
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java, php]
+    patterns:
+      - '(?i)(execute|exec|query|run)\s*\(\s*["''][^"'']*"\s*\+\s*\w+'
+      - '(?i)["''](SELECT|INSERT|UPDATE|DELETE)\s.*["'']\s*\+\s*\w+'
+      - '(?i)f["''](SELECT|INSERT|UPDATE|DELETE)\s.*\{[^}]+\}'
+    fix:
+      summary: "Параметризованные запросы / prepared statements."
+
+  - id: injection.002.nosql-where
+    title: "MongoDB $where с пользовательским значением"
+    category: injection
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript]
+    patterns:
+      - '(?i)\$where\s*[:=]\s*[^,}]+(req|body|packet|payload|data)\.'
+    fix:
+      summary: "Не использовать $where с user input. Использовать $expr с фиксированной структурой."
+
+  - id: injection.003.cmd-injection
+    title: "Команда оболочки с конкатенацией пользовательского ввода"
+    category: injection
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java]
+    patterns:
+      - '(?i)os\.system\s*\(\s*[^)]*\+\s*(req|body|packet|payload|data|input|user)'
+      - '(?i)subprocess\.(call|run|Popen)\s*\([^)]*shell\s*=\s*True'
+      - '(?i)exec\s*\(\s*[^)]*\+\s*(req|body|packet|payload|data|input|user)'
+      - '(?i)child_process\.exec\s*\('
+    fix:
+      summary: "shell=False, передавать команду списком, экранировать аргументы."
+
+  - id: injection.004.path-traversal
+    title: "Открытие файла по пользовательскому пути без нормализации"
+    category: injection
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java]
+    patterns:
+      - '(?i)open\s*\(\s*(req|body|packet|payload|data|user)\.(file|filename|path)'
+      - '(?i)fs\.readFile\s*\(\s*(req|body|packet|payload|data|user)\.'
+      - '(?i)File\.ReadAllText\s*\(\s*(req|body|packet|payload|data|user)\.'
+    fix:
+      summary: "Нормализовать путь, проверить, что он внутри разрешённого корня."
+
+  - id: injection.005.ssrf
+    title: "HTTP-запрос с URL из клиентского запроса"
+    category: injection
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java]
+    patterns:
+      - '(?i)(requests|httpx|axios|http\.get|fetch)\s*\(\s*(req|body|packet|payload|data|user)\.(url|endpoint)'
+    fix:
+      summary: "Whitelist хостов, запретить 169.254/8 и file://."

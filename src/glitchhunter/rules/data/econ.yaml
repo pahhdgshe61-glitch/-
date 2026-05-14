@@ -1,0 +1,59 @@
+# Economy rules — currency, inventory, purchases.
+
+rules:
+  - id: econ.001.client-supplied-price
+    title: "Покупка по цене, полученной от клиента"
+    description: |
+      Цена товара берётся из тела запроса, а не из БД.
+      Хакер шлёт price=1 и покупает legendary.
+    category: econ
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, csharp, go]
+    patterns:
+      - '(?i)(charge|deduct)\s*\([^)]*(packet|req|body|payload|data)\.price'
+      - '(?i)cost\s*=\s*(packet|req|body|payload|data)\.(price|cost)'
+      - '(?i)\.(coins|gold|money|gems|balance|wallet)\s*-=\s*(packet|req|body|payload|data)\.(price|cost)'
+      - '(?i)\.(coins|gold|money|gems|balance|wallet)\s*-=\s*(packet|req|body|payload|data)\[["''](price|cost)["'']\]'
+      - '(?i)>=\s*(packet|req|body|payload|data)\[["''](price|cost)["'']\]'
+    fix:
+      summary: "Цена ищется на сервере по item_id из каталога."
+      patch_before: |
+        # ❌ before
+        if player.coins >= packet.price:
+            player.coins -= packet.price
+      patch_after: |
+        # ✅ after
+        item = catalog.get(packet.item_id)
+        if item is None:
+            return reject("unknown_item")
+        if player.coins < item.server_price:
+            return reject("insufficient_funds")
+        player.coins -= item.server_price
+
+  - id: econ.002.client-decides-discount
+    title: "Клиент сообщает применённый купон/discount"
+    description: |
+      Поле discount/coupon_applied приходит из клиента — можно прислать 100%.
+    category: econ
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, csharp]
+    patterns:
+      - '(?i)discount\s*=\s*(packet|req|body|payload|data)\.(discount|coupon)'
+      - '(?i)final_price\s*=\s*price\s*\*\s*\(1\s*-\s*(packet|req|body|payload|data)\.discount'
+    fix:
+      summary: "Купон валидируется на сервере по id и условиям."
+
+  - id: econ.003.inventory-delta-from-client
+    title: "Прибавление к инвентарю по количеству из клиента"
+    description: |
+      Сервер делает inventory[item] += packet.qty без проверки источника.
+    category: econ
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, csharp]
+    patterns:
+      - '(?i)inventory\[[^\]]+\]\s*\+=\s*(packet|req|body|payload|data)\.(qty|count|amount)'
+    fix:
+      summary: "Количество определяется по reason (quest/drop/purchase) на сервере."

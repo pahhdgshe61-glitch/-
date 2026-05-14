@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glitchhunter"
+version = "0.1.0"
+description = "Universal game security audit toolkit: static analysis, decompilation, live network monitoring, AI-powered fix generator."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "pahhdgshe61-glitch" }]
+keywords = ["security", "game", "audit", "debugger", "anti-cheat", "decompiler", "static-analysis"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: System :: Networking :: Monitoring",
+]
+dependencies = [
+    "PyYAML>=6.0",
+    "rich>=13.7",
+    "click>=8.1",
+    "jinja2>=3.1",
+    "httpx>=0.27",
+    "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+gui = [
+    "PyQt6>=6.7",
+]
+network = [
+    "scapy>=2.5",
+    "mitmproxy>=10.2",
+]
+runtime = [
+    "frida>=16.4",
+]
+build = [
+    "pyinstaller>=6.6",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+glitchhunter = "glitchhunter.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+glitchhunter = ["rules/data/*.yaml", "report/templates/*.html.j2", "gui/assets/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
