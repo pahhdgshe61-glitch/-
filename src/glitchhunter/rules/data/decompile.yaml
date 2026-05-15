@@ -1,0 +1,316 @@
+rules:
+  - id: decompile.001.unsafe-strcpy
+    title: "Decompiled binary calls strcpy/strcat without bounds"
+    description: >
+      The decompiler shows a call to strcpy/strcat/sprintf into a fixed-size
+      buffer. In a shipped client this is one of the cleanest paths to a stack
+      smash, and even in server code on Windows it is a remote crash vector.
+    category: injection
+    severity: rce
+    side: shared
+    confidence: 0.75
+    languages: [c, cpp]
+    file_globs: ["*.c", "*.cpp", "*.cc", "*.h"]
+    patterns:
+      - '\bstrcpy\s*\([^,]+,\s*[^)]+\)'
+      - '\bstrcat\s*\([^,]+,\s*[^)]+\)'
+      - '\bsprintf\s*\([^,]+,\s*[^)]+\)'
+    not_patterns:
+      - '\bstrncpy_s\b'
+      - '\bstrcpy_s\b'
+    exploit:
+      summary: "Oversized payload overflows the stack buffer reached via the decompiled function."
+      steps:
+        - "Identify the input source feeding this function (network packet field, file, …)."
+        - "Send a packet/file whose corresponding field is longer than the destination buffer."
+        - "Inspect the crash to confirm RIP control / arbitrary write."
+      tools: ["WinDbg", "x64dbg", "Frida (own process)", "American Fuzzy Lop"]
+      example_payload: "fuzzer: replace the 'name' field with 4096 × 'A'"
+    fix:
+      summary: "Use bounded variants and validate every length attacker-controlled."
+      server_changes:
+        - "Reject network frames whose advertised length exceeds the destination buffer size before copying."
+      client_changes:
+        - "Switch to strncpy_s / std::string / Span<char>; never trust the on-wire size."
+      patch_before: |
+        strcpy(player.name, packet.name);
+      patch_after: |
+        if (packet.name_len >= sizeof(player.name)) reject_packet();
+        memcpy(player.name, packet.name, packet.name_len);
+        player.name[packet.name_len] = 0;
+      test_sketch: |
+        // send a packet with name_len = sizeof(player.name) + 1 and assert server rejects.
+
+  - id: decompile.002.fixed-rng-seed
+    title: "Decompiled binary seeds RNG with a constant or time(NULL)"
+    description: >
+      A constant or `time(NULL)` seed shows up in the decompiled output. RNG used
+      for matchmaking, crit chance, loot tables, or session tokens becomes
+      reproducible from the wall clock alone — every cheater can predict
+      outcomes.
+    category: crypto
+    severity: gameplay
+    side: shared
+    confidence: 0.7
+    languages: [c, cpp]
+    file_globs: ["*.c", "*.cpp", "*.cc", "*.h"]
+    patterns:
+      - '\bsrand\s*\([^;]*\btime\s*\('
+      - '\bsrand\s*\(\s*\(?uint\)?\s*time'
+      - '\bsrand\s*\(\s*0x[0-9a-fA-F]+\s*\)'
+      - '\bsrand\s*\(\s*[0-9]+\s*\)'
+    exploit:
+      summary: "Cheater forks an offline RNG with the same seed and predicts every roll."
+      steps:
+        - "Replay the call to srand with the same constant / current time."
+        - "Predict the next rand() values before the server delivers them."
+        - "Pre-select inventory rolls, crit timing, or matchmaking opponents."
+      tools: ["python `random.seed`", "Cheat Engine (read seed at runtime)"]
+    fix:
+      summary: "Use a cryptographic RNG (OS-provided) for any outcome a player cares about."
+      server_changes:
+        - "Replace srand+rand with RtlGenRandom / getrandom / /dev/urandom-backed PRNG."
+        - "If a deterministic stream is required, seed from a server-side per-match secret."
+      client_changes: []
+      patch_before: |
+        srand(time(NULL));
+        roll = rand() % 100;
+      patch_after: |
+        unsigned char buf[4];
+        getrandom(buf, sizeof(buf), 0);
+        uint32_t roll = ((uint32_t)buf[0] << 24 | ...) % 100;
+
+  - id: decompile.003.cheat-strings
+    title: "Decompiled binary contains cheat-engine markers"
+    description: >
+      Strings like 'cheat', 'godmode', 'noclip', 'debugmenu', 'devconsole'
+      survived in the shipped binary. They tell cheaters exactly which exports
+      to hook.
+    category: debug
+    severity: gameplay
+    side: client
+    confidence: 0.55
+    languages: [c, cpp, csharp]
+    file_globs: ["*.c", "*.cpp", "*.cs", "*.h"]
+    patterns:
+      - '"(?:godmode|god_mode|noclip|fly_mode|cheat_menu|debug_menu|dev_console|infinite_(?:health|ammo|coins))"'
+      - '"(?:set_player_health|set_player_coins|add_coins_admin)"'
+    exploit:
+      summary: "Attacker scans the binary for these literals, locates the parser and bypasses the entitlement check."
+      steps:
+        - "strings -a Game.exe | grep -i godmode."
+        - "Open in Ghidra/x64dbg, jump to xref of the string."
+        - "Patch the entitlement check or call the function directly via injection."
+      tools: ["strings", "Ghidra", "x64dbg"]
+    fix:
+      summary: "Strip cheat strings from the release build; gate dev menus behind compile-time defines, not runtime checks."
+      server_changes: []
+      client_changes:
+        - "Wrap dev commands in `#ifdef GH_DEV_BUILD` so they are removed by the release linker."
+        - "If you must ship them disabled, obfuscate the strings or load them from an external file checked at server level."
+
+  - id: decompile.004.jni-export
+    title: "Android JNI export with unchecked args"
+    description: >
+      The decompiled APK contains a `Java_*` export that reads packet fields
+      directly into a buffer without bounds-checking. Common in IL2CPP-on-Android
+      builds.
+    category: injection
+    severity: gameplay
+    side: client
+    confidence: 0.65
+    languages: [c, cpp, java]
+    file_globs: ["*.c", "*.cpp", "*.java"]
+    patterns:
+      - '\bJava_[A-Za-z0-9_$]+\s*\([^)]*\)\s*\{'
+    exploit:
+      summary: "Attacker calls the JNI export from a modified Smali script."
+      steps:
+        - "Decompile the APK with JADX, locate the JNI export."
+        - "Write a Smali stub that calls it with attacker-controlled arguments."
+        - "Repackage with apktool, install on a rooted phone."
+      tools: ["jadx", "apktool", "frida-server (on attacker's device)"]
+    fix:
+      summary: "Validate every JNI input on the C side and inside Java before delegating."
+      server_changes:
+        - "Authoritative server check — the JNI is client-side, treat its result as untrusted."
+      client_changes:
+        - "Use GetStringUTFLength before GetStringUTFChars; check array lengths."
+
+  - id: decompile.005.il2cpp-marker
+    title: "IL2CPP marker survived in shipping bundle"
+    description: >
+      Strings like 'global-metadata.dat', 'il2cpp_runtime', 'il2cpp_object_new'
+      or 'AssemblyCSharp.dll' show up in the binary. The client is IL2CPP,
+      meaning attackers can extract every method body with Il2CppDumper.
+    category: debug
+    severity: economy
+    side: client
+    confidence: 0.6
+    languages: [c, cpp]
+    file_globs: ["*.c", "*.cpp", "*.h"]
+    patterns:
+      - '"global-metadata\.dat"'
+      - '\bil2cpp_(?:runtime|object_new|domain_get|string_new)\b'
+    exploit:
+      summary: "Attacker runs Il2CppDumper to get full pseudo-C# of every method."
+      steps:
+        - "Extract global-metadata.dat alongside the IL2CPP-compiled binary."
+        - "Run Il2CppDumper to produce dummy.dll + IDA scripts."
+        - "Reverse the protection logic and adjust the binary."
+      tools: ["Il2CppDumper", "IDA Pro", "dnSpy"]
+    fix:
+      summary: "Use an IL2CPP metadata encryption plugin and authoritative server checks; never trust client-side IL."
+      server_changes:
+        - "Every monetary or progression event must be confirmed by the server."
+      client_changes:
+        - "Apply a metadata obfuscator (e.g. Beebyte's, or open-source equivalents)."
+
+  - id: decompile.006.hardcoded-server-url
+    title: "Decompiled binary embeds production server URL or debug endpoint"
+    description: >
+      A bare `https://prod-...` / `http://10.` / `:dev.` URL appears in the
+      decompiled output. Attackers redirect this trivially via a hosts-file
+      entry or by patching the binary; if it is a debug endpoint, they get
+      direct admin access.
+    category: net
+    severity: economy
+    side: client
+    confidence: 0.7
+    languages: [c, cpp, csharp]
+    file_globs: ["*.c", "*.cpp", "*.cs", "*.h"]
+    patterns:
+      - '"https?://[A-Za-z0-9.\-]*(?:prod|stage|staging|dev|debug|admin|internal|qa)[A-Za-z0-9./_\-:]*"'
+      - '"https?://10\.[0-9.]+"'
+      - '"https?://192\.168\.[0-9.]+"'
+    exploit:
+      summary: "Cheater patches the URL or DNS, redirects traffic to their own server, replays or mutates auth."
+      steps:
+        - "strings -a Game.exe | grep https://"
+        - "Edit hosts file to point the production hostname at attacker IP."
+        - "Forward traffic to attacker-controlled mitmproxy; mutate as needed."
+      tools: ["mitmproxy", "Charles", "Proxifier"]
+    fix:
+      summary: "Pin the certificate; strip debug endpoints from release; keep production hostnames out of source."
+      server_changes:
+        - "Cert-pin from the client side: only accept the production CA chain."
+      client_changes:
+        - "Load endpoints from a signed configuration file; never inline a URL into release-mode source."
+
+  - id: decompile.007.weak-checksum
+    title: "Decompiled binary protects packets with crc32 / md5 / sha1"
+    description: >
+      The integrity check on network packets is a non-cryptographic CRC or a
+      pure MD5/SHA1 hash with no key. Anyone can recompute it after mutating
+      the packet.
+    category: crypto
+    severity: gameplay
+    side: shared
+    confidence: 0.65
+    languages: [c, cpp, csharp]
+    file_globs: ["*.c", "*.cpp", "*.cs", "*.h"]
+    patterns:
+      - '\bcrc32\s*\('
+      - '\bMD5_(?:Init|Update|Final)\s*\('
+      - '\bSHA1_(?:Init|Update|Final)\s*\('
+    exploit:
+      summary: "Cheater mutates the packet body and recomputes the checksum locally — server accepts it."
+      steps:
+        - "Mutate any client→server field."
+        - "Recompute CRC/MD5/SHA1 over the mutated bytes."
+        - "Replace the checksum trailer; send."
+      tools: ["python hashlib / binascii", "mitmproxy add-on"]
+    fix:
+      summary: "Replace with HMAC-SHA256 keyed on a per-session secret."
+      server_changes:
+        - "Derive a per-session key on login. Reject any packet whose HMAC doesn't validate."
+      client_changes:
+        - "Switch the integrity routine to HMAC-SHA256 with the same key."
+      patch_before: |
+        uint32_t cs = crc32(0, packet, packet_len);
+      patch_after: |
+        uint8_t mac[32];
+        hmac_sha256(session_key, sizeof(session_key), packet, packet_len, mac);
+
+  - id: decompile.008.debugger-check
+    title: "Anti-debug call (IsDebuggerPresent / ptrace) in shipped client"
+    description: >
+      The release binary calls IsDebuggerPresent / CheckRemoteDebuggerPresent /
+      ptrace(PTRACE_TRACEME) — a textbook anti-debug. It rarely stops cheaters
+      but it tells them where the protection lives and which `je` to NOP.
+    category: debug
+    severity: progression
+    side: client
+    confidence: 0.55
+    languages: [c, cpp]
+    file_globs: ["*.c", "*.cpp", "*.h"]
+    patterns:
+      - '\bIsDebuggerPresent\s*\('
+      - '\bCheckRemoteDebuggerPresent\s*\('
+      - '\bptrace\s*\(\s*PTRACE_TRACEME'
+    exploit:
+      summary: "Cheater NOPs the conditional jump that follows the call. Trivial to find via xref."
+      steps:
+        - "Find xrefs of IsDebuggerPresent."
+        - "Patch the test/jne following it."
+      tools: ["x64dbg", "Ghidra"]
+    fix:
+      summary: "Anti-debug is at best a tarpit. Treat it as cosmetic and lean on server-authoritative validation."
+      server_changes:
+        - "Move anything you cared about behind the debug check to the server."
+      client_changes:
+        - "Optionally keep the check for telemetry only — never gate gameplay on it."
+
+  - id: decompile.009.embedded-asm
+    title: "Inline assembly handles hot-path in shipped binary"
+    description: >
+      The decompiler couldn't lift a sequence of bytes back into C — usually
+      a sign of inline asm or a manual unpacker stub. These regions are loved
+      by cheaters for trampoline injection.
+    category: debug
+    severity: progression
+    side: client
+    confidence: 0.4
+    languages: [c, cpp]
+    file_globs: ["*.c", "*.cpp", "*.h"]
+    patterns:
+      - '\b(?:__asm__|__asm)\b'
+      - '/\*\s*WARNING:.*lifted'
+    exploit:
+      summary: "Cheater hooks the inline asm site with a detour because it's an easy fingerprint to find."
+      steps:
+        - "Locate the asm region in the decompiler output."
+        - "Place a 5-byte jmp trampoline at the entry."
+        - "Run the cheat code, then jump back into the original sequence."
+      tools: ["Detours", "MinHook"]
+    fix:
+      summary: "Audit the asm block for what it actually does; replace with portable C if possible."
+      server_changes: []
+      client_changes:
+        - "Mark any remaining inline asm with `[[gnu::noinline]] static` so it's harder to find by signature."
+
+  - id: decompile.010.large-stack-array
+    title: "Decompiled function defines a multi-kilobyte stack array"
+    description: >
+      A local like `char local_400 [0x4000]` survives in the decompile. Stack
+      buffers this size are a smell: usually used for unchecked packet copies.
+    category: injection
+    severity: gameplay
+    side: shared
+    confidence: 0.45
+    languages: [c, cpp]
+    file_globs: ["*.c", "*.cpp", "*.h"]
+    patterns:
+      - 'local_[0-9a-fA-F]+\s*\[\s*0x[0-9a-fA-F]{4,}\s*\]'
+      - '\bchar\s+\w+\s*\[\s*[0-9]{4,}\s*\]'
+    exploit:
+      summary: "Fuzz the surrounding function until you can pivot the stack."
+      steps:
+        - "Identify the input source feeding this buffer."
+        - "Send a payload longer than the buffer."
+      tools: ["AFL++", "honggfuzz"]
+    fix:
+      summary: "Allocate dynamically with a hard cap, or split the function so the buffer lives in the heap."
+      server_changes:
+        - "Validate frame size before any memcpy into a fixed-size buffer."
+      client_changes: []
