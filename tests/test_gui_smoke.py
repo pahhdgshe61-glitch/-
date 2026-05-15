@@ -45,12 +45,12 @@ def test_tab_labels_are_expected() -> None:
     _, win = _build_window()
     labels = [win.tabs.tabText(i) for i in range(win.tabs.count())]
     # Qt escapes "&" in tab labels.
-    assert any("Project Scan" in l for l in labels)
-    assert any("Decompile" in l for l in labels)
-    assert any("Network Monitor" in l for l in labels)
-    assert any("Findings" in l for l in labels)
-    assert any("AI Co-pilot" in l for l in labels)
-    assert any("Settings" in l for l in labels)
+    assert any("Project Scan" in label for label in labels)
+    assert any("Decompile" in label for label in labels)
+    assert any("Network Monitor" in label for label in labels)
+    assert any("Findings" in label for label in labels)
+    assert any("AI Co-pilot" in label for label in labels)
+    assert any("Settings" in label for label in labels)
 
 
 def test_stylesheet_loads_from_resources() -> None:
