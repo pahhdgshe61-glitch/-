@@ -17,6 +17,7 @@ venv/
 env/
 ENV/
 .env
+!examples/vulnerable_game/.env
 .idea/
 .vscode/
 *.swp

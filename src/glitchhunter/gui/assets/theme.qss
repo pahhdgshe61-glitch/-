@@ -1,0 +1,173 @@
+/* Dark theme for the PyQt6 app.
+   Inspired by GitHub Dark / Tokyo Night. */
+
+* {
+    color: #e6edf3;
+    font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+}
+
+QWidget {
+    background-color: #0c0f14;
+}
+
+QMainWindow, QDialog {
+    background-color: #0c0f14;
+}
+
+QFrame#topbar {
+    background-color: #11151c;
+    border-bottom: 1px solid #2a3340;
+}
+
+QLabel#brand {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+QLabel#muted {
+    color: #7d8590;
+}
+
+QTabWidget::pane {
+    border: 0;
+    background-color: #0c0f14;
+}
+
+QTabBar::tab {
+    background-color: transparent;
+    color: #7d8590;
+    padding: 10px 16px;
+    border: 0;
+}
+
+QTabBar::tab:selected {
+    color: #e6edf3;
+    border-bottom: 2px solid #58a6ff;
+}
+
+QTabBar::tab:hover {
+    color: #e6edf3;
+}
+
+QPushButton {
+    background-color: #21262d;
+    color: #e6edf3;
+    border: 1px solid #2a3340;
+    border-radius: 6px;
+    padding: 6px 12px;
+}
+
+QPushButton:hover {
+    background-color: #2d333b;
+}
+
+QPushButton:disabled {
+    color: #484f58;
+}
+
+QPushButton#primary {
+    background-color: #238636;
+    border-color: #238636;
+}
+
+QPushButton#primary:hover {
+    background-color: #2ea043;
+}
+
+QPushButton#danger {
+    background-color: #da3633;
+    border-color: #da3633;
+}
+
+QLineEdit, QPlainTextEdit, QTextEdit, QComboBox {
+    background-color: #11151c;
+    border: 1px solid #2a3340;
+    border-radius: 6px;
+    padding: 6px 8px;
+    selection-background-color: #58a6ff;
+    selection-color: #0a0e14;
+}
+
+QPlainTextEdit, QTextEdit {
+    font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+}
+
+QHeaderView::section {
+    background-color: #11151c;
+    color: #7d8590;
+    border: 0;
+    border-bottom: 1px solid #2a3340;
+    padding: 6px 8px;
+    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+}
+
+QTableView, QTreeView, QListView {
+    background-color: #0c0f14;
+    alternate-background-color: #11151c;
+    selection-background-color: #1f6feb;
+    selection-color: #ffffff;
+    gridline-color: #2a3340;
+    border: 1px solid #2a3340;
+    border-radius: 6px;
+}
+
+QStatusBar {
+    background-color: #11151c;
+    border-top: 1px solid #2a3340;
+    color: #7d8590;
+}
+
+QGroupBox {
+    border: 1px solid #2a3340;
+    border-radius: 6px;
+    margin-top: 14px;
+    padding: 12px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 6px;
+    color: #7d8590;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+QProgressBar {
+    background: #11151c;
+    border: 1px solid #2a3340;
+    border-radius: 6px;
+    text-align: center;
+    color: #7d8590;
+}
+
+QProgressBar::chunk {
+    background-color: #1f6feb;
+    border-radius: 6px;
+}
+
+QScrollBar:vertical, QScrollBar:horizontal {
+    background: transparent;
+    border: 0;
+}
+
+QScrollBar::handle {
+    background: #2a3340;
+    border-radius: 6px;
+}
+
+QScrollBar::handle:hover {
+    background: #3b4250;
+}
+
+QScrollBar::add-line, QScrollBar::sub-line {
+    background: transparent;
+    border: 0;
+    width: 0;
+    height: 0;
+}

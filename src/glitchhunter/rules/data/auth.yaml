@@ -1,0 +1,72 @@
+# Auth rules — auth bypass, JWT, cookies, admin endpoints.
+
+rules:
+  - id: auth.001.user-id-from-body
+    title: "Сервер берёт user_id из тела запроса вместо токена"
+    description: |
+      Любой может подменить user_id и выполнить действие от чужого имени.
+    category: auth
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java]
+    patterns:
+      - '(?i)user_?id\s*=\s*(req|request|packet|payload|body|data)\.(user_?id|uid|player_?id)'
+      - '(?i)def\s+\w+\([^)]*user_?id[^)]*\)\s*:'
+    confidence: 0.6
+    fix:
+      summary: "Брать user_id строго из верифицированного токена."
+      patch_before: |
+        # ❌ before
+        user_id = request.json["user_id"]
+        balance = db.balance_for(user_id)
+      patch_after: |
+        # ✅ after
+        user_id = auth.current_user_id(request)  # from signed JWT
+        balance = db.balance_for(user_id)
+
+  - id: auth.002.timing-unsafe-compare
+    title: "Сравнение токена через '==' — timing attack"
+    description: |
+      Сравнение секрета с входным значением через `==` уязвимо к timing-атакам.
+    category: auth
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript]
+    patterns:
+      - '(?i)if\s+\w*token\w*\s*==\s*\w*expected\w*'
+      - '(?i)if\s+\w*hmac\w*\s*==\s*\w*expected\w*'
+    fix:
+      summary: "hmac.compare_digest / crypto.timingSafeEqual."
+
+  - id: auth.003.cookie-no-httponly
+    title: "Auth-cookie без HttpOnly / Secure"
+    description: |
+      Cookie auth/session должна быть HttpOnly и Secure.
+    category: auth
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript]
+    patterns:
+      - '(?i)set_cookie\([^)]*\)'
+      - '(?i)res\.cookie\([^)]*\)'
+    not_patterns:
+      - '(?i)http_?only'
+    confidence: 0.35
+    fix:
+      summary: "HttpOnly=True, Secure=True, SameSite=Lax/Strict."
+
+  - id: auth.004.admin-no-middleware
+    title: "Похоже, что admin-роут не защищён middleware"
+    description: |
+      Найден admin-роут без явного декоратора auth.
+    category: auth
+    severity: rce
+    side: server
+    languages: [python, javascript, typescript]
+    patterns:
+      - '(?i)@app\.(get|post|put|delete)\(\s*["'']/(admin|adm|dev|debug)[/"'']'
+    not_patterns:
+      - '(?i)@(require_auth|admin_required|jwt_required|authorize)'
+    confidence: 0.6
+    fix:
+      summary: "Явный auth-декоратор + проверка роли."

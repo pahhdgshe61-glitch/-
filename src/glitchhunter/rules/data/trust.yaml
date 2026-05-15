@@ -1,0 +1,173 @@
+# Trust — client-authoritative state findings.
+# Pattern philosophy: catch server-side code that consumes a value coming
+# straight from the network without sanity checks, and catch client-side
+# leaks of "authoritative" state.
+
+rules:
+  - id: trust.001.server-uses-client-damage
+    title: "Сервер принимает урон/демэдж напрямую от клиента"
+    description: |
+      Сервер вычисляет применённый урон, используя значение, пришедшее в
+      пакете от клиента. Любой клиент может прислать damage=99999 и убить
+      кого угодно.
+    category: trust
+    severity: gameplay
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java, lua]
+    patterns:
+      - '(?i)(target|enemy|player)\.(hp|health)\s*-=\s*(packet|msg|data|req|payload|body)\.(damage|dmg)'
+      - '(?i)apply_?damage\s*\(\s*(packet|msg|data|req|payload|body)\.(damage|dmg)\s*[,\)]'
+    exploit:
+      summary: "MITM или клиент-эмулятор шлёт пакет с произвольным damage."
+      steps:
+        - "Поднять mitmproxy и направить туда трафик клиента"
+        - "Найти пакет 'attack' / 'damage_dealt' / 'hit'"
+        - "Подменить поле damage на 99999 в сценарии каждой атаки"
+        - "Сервер примет значение и применит, потому что доверяет клиенту"
+      tools: ["mitmproxy", "Frida", "Cheat Engine", "WPE Pro"]
+      example_payload: '{"type": "attack", "target_id": 17, "damage": 99999}'
+    fix:
+      summary: "Не принимать damage от клиента. Считать на сервере."
+      server_changes:
+        - "Клиент шлёт только intent: weapon_id + target_id + timestamp"
+        - "Сервер сам считает damage по weapon_id, бонусам, дистанции, угле"
+        - "Сервер проверяет cooldown, дистанцию, line-of-sight"
+        - "Логировать пакеты с подозрительно высоким damage"
+      patch_before: |
+        # ❌ before
+        target.hp -= packet.damage
+      patch_after: |
+        # ✅ after
+        weapon = WEAPONS[attacker.equipped_weapon_id]
+        if not server.in_range(attacker, target, weapon.range):
+            return reject("out_of_range")
+        if not server.cooldown_ok(attacker, weapon):
+            return reject("cooldown")
+        damage = weapon.compute_damage(attacker, target)  # server-authoritative
+        target.hp -= damage
+      test_sketch: |
+        def test_attack_ignores_client_damage_field():
+            client.send({"type": "attack", "target_id": 17, "damage": 999999})
+            assert target.hp >= target.max_hp - 100  # damage is server-computed
+
+  - id: trust.002.server-uses-client-position
+    title: "Сервер сохраняет позицию игрока без валидации скорости"
+    description: |
+      Сервер кладёт в state позицию, полученную из пакета, не проверяя,
+      что игрок физически мог переместиться так далеко за такое время.
+      Это телепорт-хак / спид-хак.
+    category: trust
+    severity: gameplay
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java, lua]
+    patterns:
+      - '(?i)player\.(position|pos|location|coords)\s*=\s*(packet|msg|data|req|payload|body)\.(position|pos|coords|xy|xyz)'
+      - '(?i)players\[[^\]]+\]\.(position|pos)\s*=\s*(packet|msg|data|req|payload|body)\.'
+    exploit:
+      summary: "Клиент пишет в position произвольные координаты — телепорт."
+      steps:
+        - "MITM / читовый клиент шлёт move-пакет с координатами на той стороне карты"
+        - "Сервер принимает и отправляет всем 'игрок теперь там'"
+        - "Игрок появляется внутри спавна противника, на флаге, на лестнице наверху и т.д."
+      tools: ["mitmproxy", "WireShark", "WPE Pro", "Frida"]
+      example_payload: '{"type": "move", "pos": {"x": 9999, "y": 0, "z": 9999}}'
+    fix:
+      summary: "Проверять, что delta_position / delta_t <= max_speed на сервере."
+      server_changes:
+        - "Хранить server-side last_position и last_timestamp"
+        - "На каждый move-пакет проверять max_speed (с учётом баффов)"
+        - "Если превышено — откатывать к last_position и логировать"
+        - "Использовать server-side timestamp, не клиентский"
+      patch_before: |
+        # ❌ before
+        player.position = packet.pos
+      patch_after: |
+        # ✅ after
+        now = server.now()
+        dt = max(now - player.last_move_at, 0.001)
+        max_step = player.max_speed * dt * 1.15  # 15% tolerance for lag
+        if dist(player.position, packet.pos) > max_step:
+            return reject("speed_violation", player.position)
+        player.position = packet.pos
+        player.last_move_at = now
+
+  - id: trust.003.server-uses-client-score
+    title: "Лидерборд принимает финальный счёт из клиента"
+    description: |
+      Финальный score / XP / kills пишется в БД из значения, пришедшего
+      в пакете game_over. Любой может прислать score=2147483647.
+    category: trust
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java, lua]
+    patterns:
+      - '(?i)leaderboard\.(submit|insert|push|add)\s*\(\s*(packet|msg|data|req|payload|body)\.(score|points|xp|kills)'
+      - '(?i)db\.(score|leaderboard)\.update\s*\([^)]*\$set[^)]*(packet|msg|data|req|payload|body)\.(score|points)'
+    exploit:
+      summary: "Клиент шлёт пакет game_over с произвольным score."
+      steps:
+        - "Подмена пакета game_over через mitmproxy"
+        - "Установить score = MAX_INT"
+        - "Прокачать аккаунт за 1 матч в топ"
+    fix:
+      summary: "Считать score на сервере по событиям, фиксируемым server-side."
+      server_changes:
+        - "Сервер агрегирует kills/objectives, считает score сам"
+        - "Подписывать финальный score HMAC от server-side секрета"
+        - "В клиент возвращать только готовый итог"
+
+  - id: trust.004.server-uses-client-money
+    title: "Изменение баланса по значению из клиента"
+    description: |
+      Серверный код пишет player.coins += packet.delta или = packet.coins.
+    category: trust
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java, lua]
+    patterns:
+      - '(?i)(player|user|account)\.(coins|gold|money|gems|currency)\s*\+?=\s*(packet|msg|data|req|payload|body)\.'
+      - '(?i)(player|user|account)\.(coins|gold|money|gems)\s*=\s*(packet|msg|data|req|payload|body)\.'
+    exploit:
+      summary: "Подмена delta в чате/трейде/реварде — бесконечные монеты."
+      steps:
+        - "Найти пакет, где приходит изменение валюты"
+        - "В mitmproxy подменить значение"
+        - "Если сервер хранит итог из пакета — баланс обновляется"
+    fix:
+      summary: "Только server-side транзакции. Клиент шлёт лишь намерение."
+      server_changes:
+        - "Каждое изменение валюты — отдельная транзакция в БД"
+        - "Запрашивать причину (quest_id, purchase_id, kill_id) — сервер сам ищет reward"
+        - "Никогда не доверять delta из клиента"
+      patch_before: |
+        # ❌ before
+        player.coins += packet.reward
+      patch_after: |
+        # ✅ after
+        quest = quests.get(packet.quest_id)
+        if quest is None or quest.completed_by(player):
+            return reject("invalid_quest")
+        player.coins += quest.server_defined_reward
+        quest.mark_completed(player)
+
+  - id: trust.005.client-decides-cooldown
+    title: "Клиент сообщает серверу, что cooldown истёк"
+    description: |
+      Сервер проверяет cooldown через флаг из пакета вместо своего таймера.
+    category: trust
+    severity: gameplay
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java, lua]
+    patterns:
+      - '(?i)if\s+(packet|msg|data|req|payload|body)\.(cooldown|can_fire|can_use|ready)\s*[:{]'
+      - '(?i)if\s+not\s+(packet|msg|data|req|payload|body)\.(cooldown|on_cooldown)\s*[:{]'
+    exploit:
+      summary: "Клиент шлёт can_fire=true каждый тик — стрельба без перезарядки."
+      steps:
+        - "MITM добавляет/устанавливает поле can_fire/cooldown в каждом пакете action"
+        - "Сервер проводит выстрел без проверки времени"
+    fix:
+      summary: "Cooldown держит сервер, по weapon_id + last_action_ts."
+      server_changes:
+        - "Сервер хранит last_used_at per (player, ability)"
+        - "На каждое использование сверяет с now() >= last_used_at + cooldown"

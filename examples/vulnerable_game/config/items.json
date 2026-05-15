@@ -1,0 +1,8 @@
+{
+  "items": {
+    "sword": { "price": 100, "damage": 10 },
+    "shield": { "price": 50, "armor": 5 },
+    "rocket": { "price": 500, "damage": 200 }
+  },
+  "shop_url": "http://shop.example.com/v1"
+}

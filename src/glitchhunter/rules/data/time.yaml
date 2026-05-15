@@ -1,0 +1,29 @@
+# Time rules — server uses client-supplied timestamps.
+
+rules:
+  - id: time.001.client-timestamp-cooldown
+    title: "Сервер проверяет cooldown через клиентский timestamp"
+    description: |
+      Клиент шлёт ts=now()+10s — cooldown «прошёл», ability стреляет каждый кадр.
+    category: time
+    severity: gameplay
+    side: server
+    languages: [python, javascript, typescript, csharp, go, java]
+    patterns:
+      - '(?i)if\s+(packet|req|body|payload|data)\.(timestamp|ts|time)\s*[-+>]\s*'
+      - '(?i)cooldown_ok\s*=\s*now\s*-\s*(packet|req|body|payload|data)\.(timestamp|ts)\s*>'
+    fix:
+      summary: "Использовать server.now() и server-side last_action_at."
+
+  - id: time.002.event-window-from-client
+    title: "Окно ивента проверяется клиентским временем"
+    description: |
+      Хакер просто меняет системные часы и попадает в любые акции.
+    category: time
+    severity: economy
+    side: server
+    languages: [python, javascript, typescript, csharp, go]
+    patterns:
+      - '(?i)is_event_active\([^)]*(packet|req|body|payload|data)\.(timestamp|ts|time)'
+    fix:
+      summary: "Использовать только server.now() для проверки окон."
