@@ -1,4 +1,14 @@
-"""Static code scanner — runs rule patterns over source files."""
+"""Static code scanner — runs rule patterns over source files.
+
+This is the central engine called by every other surface (CLI, GUI, batch).
+Its design goal is to be:
+
+* **fast on big trees** — files are streamed, not loaded in bulk;
+* **isolated** — one bad file never kills the run;
+* **deterministic** — same input ⇒ same findings regardless of run order;
+* **filterable** — confidence + suppression are applied here, not at the edge,
+  so every consumer sees an already-clean set.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +26,7 @@ from ..core.models import (
 )
 from ..core.walker import iter_files
 from ..rules.loader import Rule, load_all_rules
+from .suppression import SuppressionEngine
 
 _BLANK_PATTERN = re.compile(r"^\s*$")
 
@@ -113,7 +124,12 @@ def scan_filename(rules: list[Rule], path: Path, ctx: ScanContext) -> int:
 
 
 def scan(target: Path, cfg: Config | None = None) -> ScanContext:
-    """Run the full static + asset scan over `target`."""
+    """Run the full static + asset scan over `target`.
+
+    After raw matching, the configured ``SuppressionEngine`` removes
+    low-confidence findings, suppressed rules / categories, ignored paths
+    and ``glitchhunter: ignore``-marked lines.
+    """
     cfg = cfg or Config()
     rules = load_all_rules(Path(cfg.scan.rules_path) if cfg.scan.rules_path else None)
     ctx = ScanContext(target_root=target)
@@ -135,6 +151,12 @@ def scan(target: Path, cfg: Config | None = None) -> ScanContext:
             scan_text(rules, path, text, lang, ctx)
         except Exception as exc:  # noqa: BLE001 - per-file isolation
             ctx.errors.append(f"{path}: {exc!r}")
+
+    # Apply suppression: confidence filter, rule/category disables,
+    # path excludes, ignore markers.
+    engine = SuppressionEngine(cfg.scan.suppression)
+    ctx.findings = engine.filter(ctx.findings)
+
     return ctx
 
 

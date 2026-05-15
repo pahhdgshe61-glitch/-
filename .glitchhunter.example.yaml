@@ -1,0 +1,67 @@
+# GlitchHunter project config — copy to `.glitchhunter.yaml` at your game's
+# repo root and tweak. Anything you omit stays at the framework default.
+#
+# This file is auto-discovered by walking up from the scan target. The
+# explicit `--config <path>` CLI flag wins over auto-discovery.
+
+scan:
+  # Skip the decompile pipeline entirely (source-only audit).
+  source_only: false
+  # Optional separate folder containing your compiled binaries (Game.exe + DLLs).
+  # If set, GlitchHunter will recurse into it and decompile every recognised file.
+  binaries_path: null
+  ignore_globs:
+    - "**/.git/**"
+    - "**/node_modules/**"
+    - "**/.venv/**"
+    - "**/build/**"
+    - "**/dist/**"
+    - "**/.glitchhunter/**"
+    - "**/third_party/**"          # add your own vendored deps here
+
+  decompile:
+    enabled: true                  # off = "source-only" mode
+    translate: true                # rewrite FUN_* / iVar* / undefined casts
+    ai_translate: false            # send chunks to the model for nicer names
+    recursive: true
+    output_dir: .glitchhunter/decompiled
+    binary_globs:
+      - "*.exe"
+      - "*.dll"
+      - "*.so"
+      - "*.dylib"
+      - "*.apk"
+      - "*.jar"
+      - "*.class"
+
+  suppression:
+    aggressive_mode: false         # true: low-confidence rules also fire
+    min_confidence: 0.4            # drop everything below this (0..1)
+    ignore_marker: "glitchhunter: ignore"
+    disabled_rules: []
+    disabled_categories: []        # e.g. ["debug", "secrets"] to silence whole groups
+    path_excludes:
+      - "**/tests/**"
+      - "**/__tests__/**"
+      - "**/*.spec.ts"
+      - "**/*.spec.js"
+
+ai:
+  enabled: false                   # set to true and export GLITCHHUNTER_AI_KEY
+  provider: openai_compatible      # openai_compatible | nvidia_nim | devin | ollama
+  base_url: https://integrate.api.nvidia.com/v1
+  model: meta/llama-3.1-8b-instruct
+  api_key_env: GLITCHHUNTER_AI_KEY
+  temperature: 0.2
+  max_tokens: 1024
+
+network:
+  listen_host: 127.0.0.1
+  mitm_port: 8888
+  dashboard_port: 8765
+  enable_replay_detection: true
+  enable_rate_detection: true
+  enable_out_of_range: true
+  enable_risky_route: true
+
+report_dir: reports
